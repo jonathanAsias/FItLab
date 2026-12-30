@@ -1,7 +1,7 @@
 import './style.css'
-import { nombreApp } from './core/nombreApp.ts'
+import { montarPantallaCargaVideo } from './ui/pantallaCargaVideo.ts'
 
-const titulo = document.querySelector('h1')
-if (titulo) {
-  titulo.textContent = nombreApp()
+const raiz = document.querySelector('main')
+if (raiz instanceof HTMLElement) {
+  montarPantallaCargaVideo(raiz)
 }
