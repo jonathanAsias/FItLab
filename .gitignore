@@ -1,3 +1,8 @@
 node_modules/
 dist/
 validacion/
+.vite/
+.vitest/
+coverage/
+*.local
+
