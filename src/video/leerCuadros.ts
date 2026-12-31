@@ -8,7 +8,12 @@ export type ResultadoLecturaCuadros = {
   cuadros: CuadroLeido[]
   perdidos: number
   cancelada: boolean
+  /** Falso si el navegador no informó el tiempo del cuadro inicial antes de reproducir. */
+  primerCuadroConfirmado: boolean
 }
+
+const ESPERA_PRIMER_CUADRO_MS = 1000
+const SALTO_REINTENTO_S = 0.5
 
 function esperarEvento(
   video: HTMLVideoElement,
@@ -32,11 +37,59 @@ function esperarEvento(
   })
 }
 
+/** Salta a un tiempo y devuelve el cuadro presentado, o null si el navegador no avisa. */
+async function saltarYLeerCuadro(
+  video: HTMLVideoElement,
+  destinoS: number,
+): Promise<VideoFrameCallbackMetadata | null> {
+  let callbackId = 0
+  const presentado = new Promise<VideoFrameCallbackMetadata>((resolve) => {
+    callbackId = video.requestVideoFrameCallback((_ahora, metadata) => resolve(metadata))
+  })
+  let temporizador: ReturnType<typeof setTimeout> | undefined
+
+  try {
+    const seeked = esperarEvento(video, 'seeked')
+    video.currentTime = destinoS
+    await seeked
+    return await Promise.race([
+      presentado,
+      new Promise<null>((resolve) => {
+        temporizador = setTimeout(() => resolve(null), ESPERA_PRIMER_CUADRO_MS)
+      }),
+    ])
+  } finally {
+    clearTimeout(temporizador)
+    video.cancelVideoFrameCallback(callbackId)
+  }
+}
+
+/**
+ * Al reproducir, el navegador suele avisar desde el segundo cuadro porque el
+ * primero ya estaba en pantalla. Por eso se pide con un salto al inicio.
+ */
+async function leerPrimerCuadro(
+  video: HTMLVideoElement,
+): Promise<VideoFrameCallbackMetadata | null> {
+  const primero = await saltarYLeerCuadro(video, 0)
+  if (primero) {
+    return primero
+  }
+
+  const saltoS = Number.isFinite(video.duration)
+    ? Math.min(SALTO_REINTENTO_S, video.duration / 2)
+    : SALTO_REINTENTO_S
+  await saltarYLeerCuadro(video, saltoS)
+  return saltarYLeerCuadro(video, 0)
+}
+
 export async function leerTodosLosCuadros(
   video: HTMLVideoElement,
   opciones: {
     estaCancelada: () => boolean
     alCuadro: (cuadro: CuadroLeido, totalHastaAhora: number) => void
+    /** Se llama mientras el Cuadro 1 está en pantalla. */
+    alPrimerCuadro?: (cuadro: CuadroLeido) => void
   },
 ): Promise<ResultadoLecturaCuadros> {
   const silencioPrevio = video.muted
@@ -49,14 +102,33 @@ export async function leerTodosLosCuadros(
     await esperarEvento(video, 'loadeddata')
   }
 
-  if (video.currentTime !== 0) {
-    const seeked = esperarEvento(video, 'seeked')
-    video.currentTime = 0
-    await seeked
-  }
-
   let cuadros: CuadroLeido[] = []
   const presentados: number[] = []
+
+  const registrar = (metadata: VideoFrameCallbackMetadata): void => {
+    presentados.push(metadata.presentedFrames)
+    const anteriores = cuadros.length
+    cuadros = agregarCuadroSiEsNuevo(cuadros, metadata.mediaTime)
+    if (cuadros.length > anteriores) {
+      const actual = cuadros[cuadros.length - 1]
+      if (actual) {
+        if (anteriores === 0) {
+          opciones.alPrimerCuadro?.(actual)
+        }
+        opciones.alCuadro(actual, cuadros.length)
+      }
+    }
+  }
+
+  const primero = await leerPrimerCuadro(video)
+  if (opciones.estaCancelada()) {
+    video.muted = silencioPrevio
+    video.playbackRate = velocidadPrevia
+    return { cuadros, perdidos: 0, cancelada: true, primerCuadroConfirmado: false }
+  }
+  if (primero) {
+    registrar(primero)
+  }
 
   await new Promise<void>((resolve, reject) => {
     let callbackId = 0
@@ -81,15 +153,7 @@ export async function leerTodosLosCuadros(
         return
       }
 
-      presentados.push(metadata.presentedFrames)
-      const anteriores = cuadros.length
-      cuadros = agregarCuadroSiEsNuevo(cuadros, metadata.mediaTime)
-      if (cuadros.length > anteriores) {
-        const actual = cuadros[cuadros.length - 1]
-        if (actual) {
-          opciones.alCuadro(actual, cuadros.length)
-        }
-      }
+      registrar(metadata)
 
       if (video.ended || opciones.estaCancelada()) {
         terminar()
@@ -128,5 +192,6 @@ export async function leerTodosLosCuadros(
     cuadros,
     perdidos: contarCuadrosPerdidos(presentados),
     cancelada: opciones.estaCancelada(),
+    primerCuadroConfirmado: primero !== null,
   }
 }

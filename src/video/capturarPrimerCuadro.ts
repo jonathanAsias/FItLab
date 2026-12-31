@@ -49,10 +49,8 @@ function esperarCuadroPresentado(video: HTMLVideoElement): {
   return { listo, cancelar }
 }
 
-/** Vuelve al inicio del video y copia ese cuadro en su resolución original. */
-export async function capturarPrimerCuadro(
-  video: HTMLVideoElement,
-): Promise<HTMLCanvasElement> {
+/** Vuelve al inicio del video y espera a que se presente ese cuadro. */
+export async function volverAlInicio(video: HTMLVideoElement): Promise<void> {
   video.pause()
   const presentado = esperarCuadroPresentado(video)
   const seeked = esperarSeek(video)
@@ -64,7 +62,10 @@ export async function capturarPrimerCuadro(
     throw error
   }
   await presentado.listo
+}
 
+/** Copia el cuadro que está en pantalla, en su resolución original. */
+export function copiarCuadroActual(video: HTMLVideoElement): HTMLCanvasElement {
   const lienzo = document.createElement('canvas')
   lienzo.width = video.videoWidth
   lienzo.height = video.videoHeight

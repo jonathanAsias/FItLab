@@ -1,6 +1,27 @@
+import type { PuntoVideo } from './coordenadasVideo.ts'
+
 export type CuadroLeido = {
   numeroCuadro: number
   tiempoS: number
+}
+
+/** Centro del disco marcado sobre el primer cuadro leído. */
+export type MarcaInicial = PuntoVideo & CuadroLeido
+
+export function crearMarcaInicial(
+  cuadros: readonly CuadroLeido[],
+  punto: PuntoVideo,
+): MarcaInicial | null {
+  const primero = cuadros[0]
+  if (!primero) {
+    return null
+  }
+  return {
+    xPx: punto.xPx,
+    yPx: punto.yPx,
+    numeroCuadro: primero.numeroCuadro,
+    tiempoS: primero.tiempoS,
+  }
 }
 
 export function tiemposDeCuadrosS(tiemposS: readonly number[]): number[] {

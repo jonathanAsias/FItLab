@@ -1,6 +1,11 @@
 import type { PuntoVideo } from '../core/coordenadasVideo.ts'
-import { contarCuadrosPerdidos, type CuadroLeido } from '../core/cuadrosVideo.ts'
-import { capturarPrimerCuadro } from '../video/capturarPrimerCuadro.ts'
+import {
+  contarCuadrosPerdidos,
+  crearMarcaInicial,
+  type CuadroLeido,
+  type MarcaInicial,
+} from '../core/cuadrosVideo.ts'
+import { copiarCuadroActual, volverAlInicio } from '../video/capturarPrimerCuadro.ts'
 import { esArchivoVideo } from '../video/esArchivoVideo.ts'
 import { crearFuenteArchivo } from '../video/fuenteArchivo.ts'
 import { leerTodosLosCuadros } from '../video/leerCuadros.ts'
@@ -86,6 +91,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
   let callbackReproduccion = 0
 
   let enPrimerCuadro = false
+  let marcaInicial: MarcaInicial | null = null
 
   const marcador = crearMarcadorCentro(visor, {
     alMover: (punto) => {
@@ -93,8 +99,13 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
       mostrarMarca(punto)
     },
     alMarcar: (punto) => {
-      mostrarEstado('Centro marcado. Revisa la lupa o vuelve a marcar.')
-      mostrarMarca(punto)
+      marcaInicial = crearMarcaInicial(cuadrosLeidos, punto)
+      mostrarEstado(
+        marcaInicial
+          ? `Centro marcado en el cuadro ${marcaInicial.numeroCuadro}. Revisa la lupa o repite.`
+          : 'No se pudo guardar la marca. Carga el video otra vez.',
+      )
+      mostrarMarca(marcaInicial)
       actualizarRemarcar()
     },
     alTocarFuera: () => {
@@ -131,6 +142,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
 
   function descartarMarca(): void {
     marcador.limpiar()
+    marcaInicial = null
     enPrimerCuadro = false
     mostrarMarca(null)
     actualizarRemarcar()
@@ -234,8 +246,16 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
         return
       }
 
+      let primerCuadro: HTMLCanvasElement | null = null
       const resultado = await leerTodosLosCuadros(videoEl, {
         estaCancelada: () => id !== lecturaId,
+        alPrimerCuadro: () => {
+          try {
+            primerCuadro = copiarCuadroActual(videoEl)
+          } catch {
+            primerCuadro = null
+          }
+        },
         alCuadro: (cuadro, totalHastaAhora) => {
           mostrarCuadro(cuadro)
           textoLectura.textContent = `Leyendo cuadro ${cuadro.numeroCuadro}. Total hasta ahora: ${totalHastaAhora}.`
@@ -246,7 +266,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
         return
       }
 
-      const primerCuadro = await capturarPrimerCuadro(videoEl).catch(() => null)
+      await volverAlInicio(videoEl)
       if (id !== lecturaId) {
         return
       }
@@ -267,6 +287,9 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
         textoLectura.textContent = `Lectura completa: ${cuadrosLeidos.length} cuadros. No se saltó ningún cuadro.`
       } else {
         textoLectura.textContent = `Lectura completa: ${cuadrosLeidos.length} cuadros. Se perdieron ${resultado.perdidos} cuadros.`
+      }
+      if (!resultado.primerCuadroConfirmado) {
+        textoLectura.textContent += ' No se confirmó el cuadro inicial.'
       }
       actualizarBoton()
     } catch {
@@ -319,6 +342,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
     videoEl.currentTime = 0
     enPrimerCuadro = true
     marcador.volverAMarcar()
+    marcaInicial = null
     mostrarCuadro(cuadrosLeidos[0] ?? null)
     mostrarEstado(MENSAJE_MARCAR)
     mostrarMarca(null)
@@ -331,7 +355,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
       if (enPrimerCuadro) {
         enPrimerCuadro = false
         marcador.ocultar()
-        mostrarMarca(marcador.obtenerPunto())
+        mostrarMarca(marcaInicial)
         actualizarRemarcar()
       }
       if (videoEl.ended || videoEl.currentTime >= videoEl.duration) {

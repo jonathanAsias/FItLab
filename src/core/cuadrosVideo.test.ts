@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   agregarCuadroSiEsNuevo,
   contarCuadrosPerdidos,
+  crearMarcaInicial,
   tiemposDeCuadrosS,
 } from './cuadrosVideo'
 
@@ -30,6 +31,25 @@ describe('agregarCuadroSiEsNuevo', () => {
       { numeroCuadro: 1, tiempoS: 0.033 },
       { numeroCuadro: 2, tiempoS: 0.07 },
     ])
+  })
+})
+
+describe('crearMarcaInicial', () => {
+  it('asocia la marca al Cuadro 1 y a su tiempo real', () => {
+    const cuadros = [
+      { numeroCuadro: 1, tiempoS: 0 },
+      { numeroCuadro: 2, tiempoS: 0.032 },
+    ]
+    expect(crearMarcaInicial(cuadros, { xPx: 233, yPx: 415 })).toEqual({
+      xPx: 233,
+      yPx: 415,
+      numeroCuadro: 1,
+      tiempoS: 0,
+    })
+  })
+
+  it('devuelve null si no hay cuadros leídos', () => {
+    expect(crearMarcaInicial([], { xPx: 233, yPx: 415 })).toBeNull()
   })
 })
 

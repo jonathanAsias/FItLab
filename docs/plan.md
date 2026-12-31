@@ -32,6 +32,8 @@ Listo cuando: una página vacía abre en tu celular y pasa una prueba de ejemplo
 - [ ] Dibujar la trayectoria; permitir volver a marcar.
 - [ ] Calibrar con el diámetro del disco.
 
+Nota: la calibración con el diámetro del disco sigue pendiente. La tarea 3 solo cubrió marcar el centro del disco; faltan los dos bordes opuestos y el diámetro en cm (paso 3 de la spec 001).
+
 Mensaje: "Implementa los pasos 1 a 3 de la spec 001 y el dibujo de la trayectoria. Usa el tiempo real de cada cuadro. Si se pierde la barra, indícalo."
 Listo cuando: la trayectoria coincide con lo que se ve en los 3 videos.
 
