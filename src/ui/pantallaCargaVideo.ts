@@ -1,7 +1,13 @@
+import type { PuntoVideo } from '../core/coordenadasVideo.ts'
 import { contarCuadrosPerdidos, type CuadroLeido } from '../core/cuadrosVideo.ts'
+import { capturarPrimerCuadro } from '../video/capturarPrimerCuadro.ts'
 import { esArchivoVideo } from '../video/esArchivoVideo.ts'
 import { crearFuenteArchivo } from '../video/fuenteArchivo.ts'
 import { leerTodosLosCuadros } from '../video/leerCuadros.ts'
+import { crearMarcadorCentro } from './marcadorCentro.ts'
+
+const MENSAJE_MARCAR =
+  'Toca el centro del disco. Mantén y arrastra para ajustar con la lupa.'
 
 function formatearTiempoS(tiempoS: number): string {
   return tiempoS.toFixed(3)
@@ -12,13 +18,19 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
     <h1>FitLab</h1>
     <p class="instruccion">Carga un video lateral de sentadilla.</p>
     <div class="escenario">
-      <video class="video" playsinline preload="auto"></video>
-      <p class="estado" data-estado>Sin video. Elige un archivo para reproducirlo.</p>
-      <p class="depuracion" data-cuadro>Cuadro: no medido</p>
-      <p class="depuracion" data-tiempo>Tiempo: no medido</p>
-      <p class="depuracion" data-lectura></p>
+      <div class="visor">
+        <video class="video" playsinline preload="auto"></video>
+      </div>
+      <p class="estado" data-estado aria-live="polite">Sin video. Elige un archivo para reproducirlo.</p>
+      <div class="grupo-depuracion">
+        <p class="depuracion depuracion--ancha" data-marca hidden></p>
+        <p class="depuracion" data-cuadro>Cuadro: no medido</p>
+        <p class="depuracion" data-tiempo>Tiempo: no medido</p>
+        <p class="depuracion depuracion--ancha" data-lectura></p>
+      </div>
     </div>
     <div class="acciones">
+      <button class="boton boton--ancho" type="button" data-remarcar hidden>Volver a marcar</button>
       <label class="boton">
         Cargar video
         <input class="entrada-archivo" type="file" accept="video/*" />
@@ -34,8 +46,16 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
   const cuadroEl = raiz.querySelector('[data-cuadro]')
   const tiempoEl = raiz.querySelector('[data-tiempo]')
   const lecturaEl = raiz.querySelector('[data-lectura]')
+  const instruccion = raiz.querySelector('.instruccion')
+  const visor = raiz.querySelector('.visor')
+  const marcaEl = raiz.querySelector('[data-marca]')
+  const botonRemarcar = raiz.querySelector('[data-remarcar]')
 
   if (
+    !(instruccion instanceof HTMLElement) ||
+    !(visor instanceof HTMLElement) ||
+    !(marcaEl instanceof HTMLElement) ||
+    !(botonRemarcar instanceof HTMLButtonElement) ||
     !(video instanceof HTMLVideoElement) ||
     !(estado instanceof HTMLElement) ||
     !(entrada instanceof HTMLInputElement) ||
@@ -54,6 +74,9 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
   const textoCuadro = cuadroEl
   const textoTiempo = tiempoEl
   const textoLectura = lecturaEl
+  const instruccionEl = instruccion
+  const textoMarca = marcaEl
+  const remarcarEl = botonRemarcar
   const fuente = crearFuenteArchivo(videoEl)
   let hayVideo = false
   let leyendo = false
@@ -62,8 +85,55 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
   let presentadosEnReproduccion: number[] = []
   let callbackReproduccion = 0
 
+  let enPrimerCuadro = false
+
+  const marcador = crearMarcadorCentro(visor, {
+    alMover: (punto) => {
+      mostrarEstado(MENSAJE_MARCAR)
+      mostrarMarca(punto)
+    },
+    alMarcar: (punto) => {
+      mostrarEstado('Centro marcado. Revisa la lupa o vuelve a marcar.')
+      mostrarMarca(punto)
+      actualizarRemarcar()
+    },
+    alTocarFuera: () => {
+      mostrarEstado('Ese toque quedó fuera de la imagen. Toca el centro del disco.')
+    },
+  })
+
   function mostrarEstado(texto: string): void {
-    estadoEl.textContent = texto
+    if (estadoEl.textContent !== texto) {
+      estadoEl.textContent = texto
+    }
+  }
+
+  function mostrarMarca(punto: PuntoVideo | null): void {
+    const tamano = marcador.obtenerTamano()
+    if (!tamano) {
+      textoMarca.hidden = true
+      textoMarca.textContent = ''
+      return
+    }
+    const origen = `(video ${tamano.anchoPx} × ${tamano.altoPx} px)`
+    textoMarca.hidden = false
+    textoMarca.textContent = punto
+      ? `Centro: x ${punto.xPx}, y ${punto.yPx} px ${origen}`
+      : `Centro: sin marcar ${origen}`
+  }
+
+  function actualizarRemarcar(): void {
+    const hayMarca = marcador.obtenerPunto() !== null
+    remarcarEl.hidden = marcador.obtenerTamano() === null
+    remarcarEl.disabled = enPrimerCuadro && !hayMarca
+    remarcarEl.textContent = hayMarca || enPrimerCuadro ? 'Volver a marcar' : 'Marcar centro'
+  }
+
+  function descartarMarca(): void {
+    marcador.limpiar()
+    enPrimerCuadro = false
+    mostrarMarca(null)
+    actualizarRemarcar()
   }
 
   function cuadroEnTiempo(tiempoS: number): CuadroLeido | null {
@@ -176,11 +246,23 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
         return
       }
 
+      const primerCuadro = await capturarPrimerCuadro(videoEl).catch(() => null)
+      if (id !== lecturaId) {
+        return
+      }
+
       leyendo = false
       cuadrosLeidos = resultado.cuadros
-      videoEl.currentTime = 0
       mostrarCuadro(cuadrosLeidos[0] ?? null)
-      mostrarEstado('Video listo. Pulsa Reproducir.')
+      if (primerCuadro) {
+        enPrimerCuadro = true
+        marcador.iniciar(primerCuadro)
+        mostrarEstado(MENSAJE_MARCAR)
+        mostrarMarca(null)
+        actualizarRemarcar()
+      } else {
+        mostrarEstado('No se pudo mostrar el primer cuadro para marcar. Carga el video otra vez.')
+      }
       if (resultado.perdidos === 0) {
         textoLectura.textContent = `Lectura completa: ${cuadrosLeidos.length} cuadros. No se saltó ningún cuadro.`
       } else {
@@ -207,6 +289,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
 
     lecturaId += 1
     detenerSeguimientoReproduccion()
+    descartarMarca()
     cuadrosLeidos = []
     presentadosEnReproduccion = []
     mostrarCuadro(null)
@@ -214,6 +297,8 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
 
     if (!esArchivoVideo(archivo)) {
       hayVideo = false
+      leyendo = false
+      instruccionEl.hidden = false
       fuente.liberar()
       actualizarBoton()
       mostrarEstado('Ese archivo no es un video. Elige un video e inténtalo de nuevo.')
@@ -223,12 +308,32 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
 
     fuente.cargar(archivo)
     hayVideo = true
+    instruccionEl.hidden = true
     actualizarBoton()
     void leerCuadrosDelVideo(lecturaId)
   })
 
+  remarcarEl.addEventListener('click', () => {
+    detenerSeguimientoReproduccion()
+    videoEl.pause()
+    videoEl.currentTime = 0
+    enPrimerCuadro = true
+    marcador.volverAMarcar()
+    mostrarCuadro(cuadrosLeidos[0] ?? null)
+    mostrarEstado(MENSAJE_MARCAR)
+    mostrarMarca(null)
+    actualizarRemarcar()
+    actualizarBoton()
+  })
+
   botonEl.addEventListener('click', () => {
     if (videoEl.paused) {
+      if (enPrimerCuadro) {
+        enPrimerCuadro = false
+        marcador.ocultar()
+        mostrarMarca(marcador.obtenerPunto())
+        actualizarRemarcar()
+      }
       if (videoEl.ended || videoEl.currentTime >= videoEl.duration) {
         videoEl.currentTime = 0
       }
@@ -249,7 +354,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
   })
 
   videoEl.addEventListener('pause', () => {
-    if (leyendo) {
+    if (leyendo || enPrimerCuadro) {
       return
     }
     if (hayVideo && !videoEl.ended) {
@@ -276,6 +381,8 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
   videoEl.addEventListener('error', () => {
     lecturaId += 1
     hayVideo = false
+    instruccionEl.hidden = false
+    descartarMarca()
     detenerSeguimientoReproduccion()
     mostrarEstado('No se pudo abrir el video. Prueba con otro archivo.')
     mostrarCuadro(null)
