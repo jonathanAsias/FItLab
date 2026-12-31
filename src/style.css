@@ -45,9 +45,15 @@ h1 {
 }
 
 .instruccion,
-.estado {
+.estado,
+.depuracion {
   margin: 0;
   line-height: 1.4;
+}
+
+.depuracion {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-alerta);
 }
 
 .escenario {
