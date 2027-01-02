@@ -3,6 +3,7 @@ import {
   agregarCuadroSiEsNuevo,
   contarCuadrosPerdidos,
   crearMarcaInicial,
+  indiceEnTiempo,
   tiemposDeCuadrosS,
 } from './cuadrosVideo'
 
@@ -50,6 +51,22 @@ describe('crearMarcaInicial', () => {
 
   it('devuelve null si no hay cuadros leídos', () => {
     expect(crearMarcaInicial([], { xPx: 233, yPx: 415 })).toBeNull()
+  })
+})
+
+describe('indiceEnTiempo', () => {
+  const tiemposS = [0, 0.032, 0.07, 0.1]
+
+  it('encuentra el cuadro que corresponde a un tiempo', () => {
+    expect(indiceEnTiempo(tiemposS, 0)).toBe(0)
+    expect(indiceEnTiempo(tiemposS, 0.032)).toBe(1)
+    expect(indiceEnTiempo(tiemposS, 0.09)).toBe(2)
+    expect(indiceEnTiempo(tiemposS, 5)).toBe(3)
+  })
+
+  it('devuelve -1 antes del primer cuadro o sin cuadros', () => {
+    expect(indiceEnTiempo([0.05, 0.1], 0)).toBe(-1)
+    expect(indiceEnTiempo([], 1)).toBe(-1)
   })
 })
 

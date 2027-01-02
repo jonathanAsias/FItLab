@@ -28,9 +28,9 @@ export type MarcadorCentro = {
   obtenerTamano: () => TamanoVideo | null
 }
 
-type Colores = { acento: string; fondo: string; texto: string }
+export type Colores = { acento: string; fondo: string; texto: string }
 
-function leerColores(elemento: HTMLElement): Colores {
+export function leerColores(elemento: HTMLElement): Colores {
   const estilo = getComputedStyle(elemento)
   const leer = (nombre: string): string => estilo.getPropertyValue(nombre).trim()
   return {
@@ -40,7 +40,7 @@ function leerColores(elemento: HTMLElement): Colores {
   }
 }
 
-function prepararLienzo(
+export function prepararLienzo(
   lienzo: HTMLCanvasElement,
   anchoPx: number,
   altoPx: number,
@@ -62,7 +62,7 @@ function prepararLienzo(
 }
 
 /** Mira con el centro despejado y contorno oscuro para verse sobre cualquier fondo. */
-function dibujarMira(
+export function dibujarMira(
   contexto: CanvasRenderingContext2D,
   x: number,
   y: number,

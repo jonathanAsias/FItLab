@@ -40,6 +40,25 @@ export function agregarCuadroSiEsNuevo(
   return [...cuadros, { numeroCuadro: cuadros.length + 1, tiempoS }]
 }
 
+const TOLERANCIA_TIEMPO_S = 0.0005
+
+/** Índice del último cuadro con tiempo menor o igual al dado, o -1 si no hay. */
+export function indiceEnTiempo(tiemposS: readonly number[], tiempoS: number): number {
+  let bajo = 0
+  let alto = tiemposS.length - 1
+  let encontrado = -1
+  while (bajo <= alto) {
+    const medio = (bajo + alto) >> 1
+    if (tiemposS[medio]! <= tiempoS + TOLERANCIA_TIEMPO_S) {
+      encontrado = medio
+      bajo = medio + 1
+    } else {
+      alto = medio - 1
+    }
+  }
+  return encontrado
+}
+
 export function contarCuadrosPerdidos(presentados: readonly number[]): number {
   let perdidos = 0
 
