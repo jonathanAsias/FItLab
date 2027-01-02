@@ -14,6 +14,8 @@ class VideoFalso extends EventTarget {
   paused = true
   ended = false
   cuadroVisible = 0
+  /** Índices que la reproducción presenta sin avisar, como un salto de Chrome. */
+  saltarEnReproduccion = new Set<number>()
   private tiempo = 0
   private presentados = 0
   private siguienteId = 1
@@ -64,16 +66,23 @@ class VideoFalso extends EventTarget {
 
   async play(): Promise<void> {
     this.paused = false
-    queueMicrotask(() => {
-      for (let i = this.cuadroVisible + 1; i < this.tiemposS.length; i += 1) {
-        this.cuadroVisible = i
-        this.tiempo = this.tiemposS[i] ?? 0
-        this.presentar()
-      }
-      this.ended = true
-      this.paused = true
-      this.dispatchEvent(new Event('ended'))
-    })
+    void this.avanzar()
+  }
+
+  private async avanzar(): Promise<void> {
+    for (let i = this.cuadroVisible + 1; i < this.tiemposS.length; i += 1) {
+      await Promise.resolve()
+      while (this.callbacks.size === 0 && !this.paused) await Promise.resolve()
+      if (this.paused) return
+      this.cuadroVisible = i
+      this.tiempo = this.tiemposS[i] ?? 0
+      this.presentados += 1
+      if (!this.saltarEnReproduccion.has(i)) this.avisar()
+    }
+    if (this.paused) return
+    this.ended = true
+    this.paused = true
+    this.dispatchEvent(new Event('ended'))
   }
 
   pause(): void {
@@ -82,6 +91,10 @@ class VideoFalso extends EventTarget {
 
   private presentar(): void {
     this.presentados += 1
+    this.avisar()
+  }
+
+  private avisar(): void {
     const pendientes = [...this.callbacks.values()]
     this.callbacks.clear()
     const metadata = {
@@ -141,6 +154,15 @@ describe('leerTodosLosCuadros', () => {
     const resultado = await lectura
     expect(resultado.cuadros.map((c) => c.tiempoS)).toEqual([0, 0.5, 1])
     expect(resultado.primerCuadroConfirmado).toBe(true)
+  })
+
+  it('recupera un cuadro que la reproducción se saltó', async () => {
+    const tiemposS = [0, 0.03, 0.06, 0.09, 0.12]
+    const video = new VideoFalso(tiemposS)
+    video.saltarEnReproduccion = new Set([2])
+    const resultado = await leer(video)
+    expect(resultado.cuadros.map((c) => c.tiempoS)).toEqual(tiemposS)
+    expect(resultado.perdidos).toBe(0)
   })
 
   it('no inventa el cuadro de 0 s si el navegador no lo informa', async () => {

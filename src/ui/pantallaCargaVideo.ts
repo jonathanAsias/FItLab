@@ -118,6 +118,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
   let tiemposS: number[] = []
   let rastreando = false
   let rastreoId = 0
+  let lecturaIncompleta = false
   let trayectoriaCompleta = false
   let indiceVisible = 0
 
@@ -168,7 +169,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
     remarcarEl.disabled = enPrimerCuadro && !hayMarca
     remarcarEl.textContent = hayMarca || enPrimerCuadro ? 'Volver a marcar' : 'Marcar centro'
     rastrearEl.hidden = remarcarEl.hidden
-    rastrearEl.disabled = !hayMarca || rastreando || muestras !== null
+    rastrearEl.disabled = !hayMarca || rastreando || muestras !== null || lecturaIncompleta
     trayectoriaEl.hidden = muestras === null
     trayectoriaEl.textContent = trayectoriaCompleta
       ? 'Ver recorrido hasta aquí'
@@ -340,10 +341,15 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
       }
 
       leyendo = false
+      lecturaIncompleta = resultado.perdidos > 0
       cuadrosLeidos = resultado.cuadros
       tiemposS = cuadrosLeidos.map((c) => c.tiempoS)
       mostrarCuadro(cuadrosLeidos[0] ?? null)
-      if (primerCuadro) {
+      if (lecturaIncompleta) {
+        mostrarEstado(
+          `No se leyeron todos los cuadros. Faltan ${resultado.perdidos}. El rastreo no puede usar el video completo.`,
+        )
+      } else if (primerCuadro) {
         enPrimerCuadro = true
         marcador.iniciar(primerCuadro)
         mostrarEstado(MENSAJE_MARCAR)
@@ -355,7 +361,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
       if (resultado.perdidos === 0) {
         textoLectura.textContent = `Lectura completa: ${cuadrosLeidos.length} cuadros. No se saltó ningún cuadro.`
       } else {
-        textoLectura.textContent = `Lectura completa: ${cuadrosLeidos.length} cuadros. Se perdieron ${resultado.perdidos} cuadros.`
+        textoLectura.textContent = `Lectura incompleta: ${cuadrosLeidos.length} cuadros. Faltan ${resultado.perdidos}. El rastreo no usará un video incompleto.`
       }
       if (!resultado.primerCuadroConfirmado) {
         textoLectura.textContent += ' No se confirmó el cuadro inicial.'
@@ -383,6 +389,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
     lecturaId += 1
     detenerSeguimientoReproduccion()
     descartarMarca()
+    lecturaIncompleta = false
     cuadrosLeidos = []
     presentadosEnReproduccion = []
     mostrarCuadro(null)

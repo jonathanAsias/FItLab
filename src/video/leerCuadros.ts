@@ -1,8 +1,4 @@
-import {
-  agregarCuadroSiEsNuevo,
-  contarCuadrosPerdidos,
-  type CuadroLeido,
-} from '../core/cuadrosVideo.ts'
+import { agregarCuadroSiEsNuevo, type CuadroLeido } from '../core/cuadrosVideo.ts'
 
 export type ResultadoLecturaCuadros = {
   cuadros: CuadroLeido[]
@@ -105,8 +101,11 @@ export async function leerTodosLosCuadros(
   let cuadros: CuadroLeido[] = []
   const presentados: number[] = []
 
-  const registrar = (metadata: VideoFrameCallbackMetadata): void => {
-    presentados.push(metadata.presentedFrames)
+  const registrar = (
+    metadata: VideoFrameCallbackMetadata,
+    presentado?: number,
+  ): void => {
+    if (presentado !== undefined) presentados.push(presentado)
     const anteriores = cuadros.length
     cuadros = agregarCuadroSiEsNuevo(cuadros, metadata.mediaTime)
     if (cuadros.length > anteriores) {
@@ -127,71 +126,135 @@ export async function leerTodosLosCuadros(
     return { cuadros, perdidos: 0, cancelada: true, primerCuadroConfirmado: false }
   }
   if (primero) {
-    registrar(primero)
+    registrar(primero, primero.presentedFrames)
   }
 
-  await new Promise<void>((resolve, reject) => {
-    let callbackId = 0
+  let perdidos = 0
+  try {
+    perdidos = await reproducirYLeer(video, {
+      estaCancelada: opciones.estaCancelada,
+      registrar: (metadata, presentado) => registrar(metadata, presentado),
+      ultimoPresentado: () => presentados[presentados.length - 1],
+      ultimoTiempoS: () => cuadros[cuadros.length - 1]?.tiempoS,
+    })
+  } catch (error) {
+    video.muted = silencioPrevio
+    video.playbackRate = velocidadPrevia
+    throw error
+  }
 
-    const terminar = (): void => {
+  video.pause()
+  video.muted = silencioPrevio
+  video.playbackRate = velocidadPrevia
+
+  return {
+    cuadros,
+    perdidos,
+    cancelada: opciones.estaCancelada(),
+    primerCuadroConfirmado: primero !== null,
+  }
+}
+
+function esperarSiguienteCuadro(
+  video: HTMLVideoElement,
+): Promise<VideoFrameCallbackMetadata | null> {
+  return new Promise((resolve, reject) => {
+    let callbackId = 0
+    const limpiar = (): void => {
       if (callbackId !== 0) {
         video.cancelVideoFrameCallback(callbackId)
         callbackId = 0
       }
-      video.pause()
-      video.muted = silencioPrevio
-      video.playbackRate = velocidadPrevia
-      resolve()
+      video.removeEventListener('ended', alFin)
+      video.removeEventListener('error', alFallar)
     }
-
-    const alCuadro = (
-      _ahora: number,
-      metadata: VideoFrameCallbackMetadata,
-    ): void => {
-      if (opciones.estaCancelada()) {
-        terminar()
-        return
-      }
-
-      registrar(metadata)
-
-      if (video.ended || opciones.estaCancelada()) {
-        terminar()
-        return
-      }
-
-      callbackId = video.requestVideoFrameCallback(alCuadro)
+    const alFin = (): void => {
+      limpiar()
+      resolve(null)
     }
-
-    video.addEventListener(
-      'ended',
-      () => {
-        terminar()
-      },
-      { once: true },
-    )
-    video.addEventListener(
-      'error',
-      () => {
-        video.muted = silencioPrevio
-        video.playbackRate = velocidadPrevia
-        reject(new Error('El video falló durante la lectura de cuadros.'))
-      },
-      { once: true },
-    )
-
-    callbackId = video.requestVideoFrameCallback(alCuadro)
-    void video.play().catch((error: unknown) => {
-      video.muted = silencioPrevio
-      video.playbackRate = velocidadPrevia
-      reject(error instanceof Error ? error : new Error('No se pudo leer el video.'))
+    const alFallar = (): void => {
+      limpiar()
+      reject(new Error('El video falló durante la lectura de cuadros.'))
+    }
+    callbackId = video.requestVideoFrameCallback((_ahora, metadata) => {
+      limpiar()
+      resolve(metadata)
     })
+    video.addEventListener('ended', alFin)
+    video.addEventListener('error', alFallar)
   })
+}
 
-  return {
-    cuadros,
-    perdidos: contarCuadrosPerdidos(presentados),
-    cancelada: opciones.estaCancelada(),
-    primerCuadroConfirmado: primero !== null,
+/** Busca un cuadro cuyo tiempo esté estrictamente entre dos ya leídos. */
+async function buscarCuadroEntre(
+  video: HTMLVideoElement,
+  desdeS: number,
+  hastaS: number,
+): Promise<VideoFrameCallbackMetadata | null> {
+  const candidatos = [
+    (desdeS + hastaS) / 2,
+    Math.min(hastaS - 0.001, desdeS + 0.002),
+    Math.max(desdeS + 0.001, hastaS - 0.002),
+  ]
+  for (const destinoS of candidatos) {
+    if (!(destinoS > desdeS && destinoS < hastaS)) continue
+    const hallado = await saltarYLeerCuadro(video, destinoS)
+    if (
+      hallado &&
+      hallado.mediaTime > desdeS + 0.0005 &&
+      hallado.mediaTime < hastaS - 0.0005
+    ) {
+      return hallado
+    }
   }
+  return null
+}
+
+async function reproducirYLeer(
+  video: HTMLVideoElement,
+  ctx: {
+    estaCancelada: () => boolean
+    registrar: (metadata: VideoFrameCallbackMetadata, presentado?: number) => void
+    ultimoPresentado: () => number | undefined
+    ultimoTiempoS: () => number | undefined
+  },
+): Promise<number> {
+  let perdidos = 0
+  await video.play()
+
+  while (!ctx.estaCancelada() && !video.ended) {
+    const metadata = await esperarSiguienteCuadro(video)
+    if (!metadata || ctx.estaCancelada()) return perdidos
+
+    const anterior = ctx.ultimoPresentado()
+    const tiempoAnteriorS = ctx.ultimoTiempoS()
+    if (
+      anterior !== undefined &&
+      tiempoAnteriorS !== undefined &&
+      metadata.presentedFrames > anterior + 1
+    ) {
+      video.pause()
+      let desdeS = tiempoAnteriorS
+      const faltan = metadata.presentedFrames - anterior - 1
+      let hallados = 0
+      for (let i = 0; i < faltan; i += 1) {
+        const recuperado = await buscarCuadroEntre(video, desdeS, metadata.mediaTime)
+        if (!recuperado) break
+        ctx.registrar(recuperado)
+        hallados += 1
+        desdeS = recuperado.mediaTime
+      }
+      perdidos += faltan - hallados
+      const otraVez = await saltarYLeerCuadro(video, metadata.mediaTime)
+      // El salto cambia presentedFrames; se toma el del cuadro vuelto a mostrar.
+      ctx.registrar(otraVez ?? metadata, (otraVez ?? metadata).presentedFrames)
+      if (!video.ended && !ctx.estaCancelada()) {
+        await video.play()
+      }
+      continue
+    }
+
+    ctx.registrar(metadata, metadata.presentedFrames)
+  }
+  return perdidos
 }
