@@ -195,6 +195,10 @@ h1 {
   cursor: pointer;
 }
 
+.boton--ancho {
+  grid-column: 1 / -1;
+}
+
 .boton:disabled {
   opacity: 0.45;
   cursor: not-allowed;

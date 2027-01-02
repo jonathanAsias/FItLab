@@ -45,6 +45,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
       </div>
     </div>
     <div class="acciones">
+      <button class="boton boton--ancho" type="button" data-trayectoria hidden>Ver trayectoria completa</button>
       <button class="boton" type="button" data-remarcar hidden>Volver a marcar</button>
       <button class="boton" type="button" data-rastrear hidden disabled>Rastrear barra</button>
       <label class="boton">
@@ -67,9 +68,11 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
   const marcaEl = raiz.querySelector('[data-marca]')
   const botonRemarcar = raiz.querySelector('[data-remarcar]')
   const botonRastrear = raiz.querySelector('[data-rastrear]')
+  const botonTrayectoria = raiz.querySelector('[data-trayectoria]')
   const resumenEl = raiz.querySelector('[data-resumen]')
 
   if (
+    !(botonTrayectoria instanceof HTMLButtonElement) ||
     !(botonRastrear instanceof HTMLButtonElement) ||
     !(resumenEl instanceof HTMLElement) ||
     !(instruccion instanceof HTMLElement) ||
@@ -98,6 +101,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
   const textoMarca = marcaEl
   const remarcarEl = botonRemarcar
   const rastrearEl = botonRastrear
+  const trayectoriaEl = botonTrayectoria
   const textoResumen = resumenEl
   const fuente = crearFuenteArchivo(videoEl)
   let hayVideo = false
@@ -114,6 +118,8 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
   let tiemposS: number[] = []
   let rastreando = false
   let rastreoId = 0
+  let trayectoriaCompleta = false
+  let indiceVisible = 0
 
   const marcador = crearMarcadorCentro(visor, {
     alMover: (punto) => {
@@ -163,12 +169,18 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
     remarcarEl.textContent = hayMarca || enPrimerCuadro ? 'Volver a marcar' : 'Marcar centro'
     rastrearEl.hidden = remarcarEl.hidden
     rastrearEl.disabled = !hayMarca || rastreando || muestras !== null
+    trayectoriaEl.hidden = muestras === null
+    trayectoriaEl.textContent = trayectoriaCompleta
+      ? 'Ver recorrido hasta aquí'
+      : 'Ver trayectoria completa'
   }
 
   function descartarRastreo(): void {
     rastreoId += 1
     rastreando = false
     muestras = null
+    trayectoriaCompleta = false
+    indiceVisible = 0
     capa.ocultar()
     textoResumen.hidden = true
     textoResumen.textContent = ''
@@ -177,13 +189,22 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
   function mostrarMuestra(indice: number): void {
     const muestra = muestras?.[indice]
     const tamano = marcador.obtenerTamano()
-    if (!muestra || !tamano) return
+    if (!muestra || !tamano || !muestras) return
+    indiceVisible = indice
     const confianza = `confianza ${muestra.confianza.toFixed(2)}`
     textoMarca.textContent =
       muestra.xPx === null
         ? `Barra: no medido · ${confianza}`
         : `x ${Math.round(muestra.xPx)}, y ${Math.round(muestra.yPx)} px · ${confianza}`
-    if (!enPrimerCuadro) capa.mostrar(muestra, tamano)
+    if (!enPrimerCuadro) {
+      capa.mostrar(muestra, tamano, muestras, indice, trayectoriaCompleta)
+    }
+  }
+
+  function salirTrayectoriaCompleta(): void {
+    if (!trayectoriaCompleta) return
+    trayectoriaCompleta = false
+    actualizarRemarcar()
   }
 
   function descartarMarca(): void {
@@ -451,6 +472,32 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
     void rastrearBarra()
   })
 
+  trayectoriaEl.addEventListener('click', () => {
+    if (!muestras) return
+    if (trayectoriaCompleta) {
+      trayectoriaCompleta = false
+      const indice = Math.max(0, indiceEnTiempo(tiemposS, videoEl.currentTime))
+      mostrarCuadro(cuadrosLeidos[indice] ?? null)
+      mostrarMuestra(indice)
+      actualizarRemarcar()
+      return
+    }
+
+    trayectoriaCompleta = true
+    detenerSeguimientoReproduccion()
+    videoEl.pause()
+    if (enPrimerCuadro) {
+      enPrimerCuadro = false
+      marcador.ocultar()
+    }
+    videoEl.currentTime = 0
+    mostrarCuadro(cuadrosLeidos[0] ?? null)
+    mostrarMuestra(0)
+    mostrarEstado('Trayectoria completa. Pulsa Reproducir para seguir el recorrido.')
+    actualizarRemarcar()
+    actualizarBoton()
+  })
+
   remarcarEl.addEventListener('click', () => {
     descartarRastreo()
     detenerSeguimientoReproduccion()
@@ -468,6 +515,7 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
 
   botonEl.addEventListener('click', () => {
     if (videoEl.paused) {
+      salirTrayectoriaCompleta()
       if (enPrimerCuadro) {
         enPrimerCuadro = false
         marcador.ocultar()
@@ -486,7 +534,9 @@ export function montarPantallaCargaVideo(raiz: HTMLElement): void {
       seguirReproduccion()
       void videoEl.play()
     } else {
+      salirTrayectoriaCompleta()
       videoEl.pause()
+      mostrarMuestra(indiceVisible)
     }
   })
 
